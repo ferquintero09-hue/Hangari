@@ -15,7 +15,7 @@
   const PRODUCT_IMG_BASE = "img/productos/";
   const PRODUCT_IMG_PLACEHOLDER = PRODUCT_IMG_BASE + "_placeholder.svg";
 
-  let products = [], cart = [], currentUser = null, profile = null, orders = [], orderFilter = "Todos", orderRouteFilter = "Todas";
+  let products = [], cart = [], currentUser = null, profile = null, orders = [], orderFilter = "Todos", orderRouteFilter = "Todas", orderDateFilter = "all";
   let statsPeriod = "all", inventoryItems = [], inventoryMovements = [], selectedInventoryCategory = "Proteínas", staffRealtimeChannel = null;
   let sellers = [], sellerChartMetric = "orders", sellerStatsPeriod = "all", sellerAnalysisOpen = false;
   const isWeightProduct=p=>["Proteínas","Ensaladas"].includes(p.category);
@@ -428,7 +428,7 @@ async function submitOrder(e) {
     $("#staff-role-label").textContent=prof.role==="admin"?"Administrador":"Domiciliario";
     $("#dashboard-title").textContent=prof.role==="admin"?"Gestión de pedidos":"Mis entregas";
     $("#orders-tabs").classList.toggle("hidden",prof.role!=="admin");
-    orderRouteFilter="Todas";
+    orderRouteFilter="Todas"; orderDateFilter="all";
     $("#team-management").classList.toggle("hidden",prof.role!=="admin");
     $("#admin-navigation").classList.toggle("hidden",prof.role!=="admin");
     $("#orders-view").classList.remove("hidden");$("#statistics-view").classList.add("hidden");$("#inventory-view").classList.add("hidden");$("#sellers-view").classList.add("hidden");
@@ -448,7 +448,7 @@ async function submitOrder(e) {
     if(staffRealtimeChannel&&db){db.removeChannel(staffRealtimeChannel);staffRealtimeChannel=null;}
     $("#staff-app").classList.add("hidden");$("#storefront").classList.remove("hidden");
     $(".site-header").classList.remove("hidden");$(".site-footer").classList.remove("hidden");
-    currentUser=null;profile=null;orders=[];orderFilter="Todos";orderRouteFilter="Todas";loadSellers();
+    currentUser=null;profile=null;orders=[];orderFilter="Todos";orderRouteFilter="Todas";orderDateFilter="all";loadSellers();
   }
   async function loadOrders() {
     if(!db||!profile)return;
@@ -459,13 +459,39 @@ async function submitOrder(e) {
     if(error){console.error(error);$("#orders-list").innerHTML='<p class="empty-state">No fue posible consultar los pedidos.</p>';return;}
     orders=data||[]; renderDashboard();if(profile.role==="admin"&&!$("#inventory-view").classList.contains("hidden"))renderInventory();if(profile.role==="admin"&&!$("#sellers-view").classList.contains("hidden"))renderSellerAnalytics();
   }
+  function renderOrderDates() {
+    let panel=$("#order-date-filters");
+    if(!panel){
+      panel=document.createElement("section");
+      panel.id="order-date-filters";
+      panel.className="route-filters hidden";
+      panel.setAttribute("aria-label","Filtrar pedidos por fecha de entrega");
+      $(".route-filters").before(panel);
+      panel.addEventListener("click",e=>{
+        const b=e.target.closest("[data-order-date]");
+        if(!b)return;
+        orderDateFilter=b.dataset.orderDate;
+        renderDashboard();
+        panel.querySelector('[aria-pressed="true"]')?.focus();
+      });
+    }
+    panel.classList.toggle("hidden",profile.role!=="admin");
+    if(profile.role!=="admin")return orders;
+    const counts=new Map();
+    orders.forEach(o=>{if(o.delivery_date)counts.set(o.delivery_date,(counts.get(o.delivery_date)||0)+1);});
+    if(orderDateFilter!=="all"&&!counts.has(orderDateFilter))orderDateFilter="all";
+    const dates=[["all",orders.length],...Array.from(counts.entries()).sort((a,b)=>a[0].localeCompare(b[0]))];
+    panel.innerHTML='<div class="route-filters-heading"><div><span class="route-filters-eyebrow">Organización de pedidos</span><h2>Pedidos por fecha de entrega</h2></div><p>Selecciona una fecha para consultar los pedidos programados.</p></div><div class="route-filter-buttons" role="group" aria-label="Seleccionar fecha de entrega">'+dates.map(([date,count])=>'<button type="button" class="route-filter-btn '+(date===orderDateFilter?'active':'')+'" data-order-date="'+esc(date)+'" aria-pressed="'+String(date===orderDateFilter)+'"><span aria-hidden="true">▦</span> '+esc(date==="all"?"Todas las fechas":new Date(date+"T12:00:00").toLocaleDateString("es-CO",{day:"numeric",month:"long",year:"numeric"}))+' <span class="route-filter-count">'+count+'</span></button>').join("")+'</div>';
+    return orderDateFilter==="all"?orders:orders.filter(o=>o.delivery_date===orderDateFilter);
+  }
   function renderDashboard() {
-    const pending=orders.filter(o=>o.status==="Pendiente").length;
-    const active=orders.filter(o=>!["Entregado","Cancelado"].includes(o.status)).length;
-    const delivered=orders.filter(o=>o.status==="Entregado").length;
-    $("#stats-grid").innerHTML=`<div class="stat-card"><small>${profile.role==="admin"?"Pedidos pendientes":"Pedidos por gestionar"}</small><strong>${profile.role==="admin"?pending:active}</strong></div><div class="stat-card"><small>En proceso</small><strong>${orders.filter(o=>["Confirmado","En preparación","Asignado","En camino"].includes(o.status)).length}</strong></div><div class="stat-card"><small>Entregados</small><strong>${delivered}</strong></div>`;
+    const datePool=renderOrderDates();
+    const pending=datePool.filter(o=>o.status==="Pendiente").length;
+    const active=datePool.filter(o=>!["Entregado","Cancelado"].includes(o.status)).length;
+    const delivered=datePool.filter(o=>o.status==="Entregado").length;
+    $("#stats-grid").innerHTML=`<div class="stat-card"><small>${profile.role==="admin"?"Pedidos pendientes":"Pedidos por gestionar"}</small><strong>${profile.role==="admin"?pending:active}</strong></div><div class="stat-card"><small>En proceso</small><strong>${datePool.filter(o=>["Confirmado","En preparación","Asignado","En camino"].includes(o.status)).length}</strong></div><div class="stat-card"><small>Entregados</small><strong>${delivered}</strong></div>`;
     if(profile.role==="admin"&&!$("#statistics-view").classList.contains("hidden"))renderStatistics();
-    const statusPool=orderFilter==="Todos"?orders:orders.filter(o=>o.status===orderFilter);
+    const statusPool=orderFilter==="Todos"?datePool:datePool.filter(o=>o.status===orderFilter);
     const shown=statusPool.filter(o=>orderRouteFilter==="Todas"||(orderRouteFilter==="Sin ruta"?!o.delivery_route:o.delivery_route===orderRouteFilter));
     const routeCounts={Todas:statusPool.length,Mañana:0,Tarde:0,Extra:0,"Sin ruta":0};
     statusPool.forEach(o=>{const route=o.delivery_route||"Sin ruta";if(Object.prototype.hasOwnProperty.call(routeCounts,route))routeCounts[route]++;});
