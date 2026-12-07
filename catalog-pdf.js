@@ -32,7 +32,7 @@
     });
   }
   function presentation(item) {
-    if (item.category === "Proteínas" || item.category === "Ensaladas") {
+    if (item.name !== "Pollo relleno" && (item.category === "Proteínas" || item.category === "Ensaladas")) {
       return Number(item.base_weight_kg || 1).toLocaleString("es-CO", {
         maximumFractionDigits: 2
       }) + " kg";
