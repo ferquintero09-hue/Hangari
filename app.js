@@ -508,12 +508,10 @@ async function submitOrder(e) {
     document.querySelectorAll("[data-edit-seller]").forEach(b=>b.addEventListener("click",()=>openSellerChange(b.dataset.editSeller)));
     document.querySelectorAll("[data-pending-collection]").forEach(b=>b.addEventListener("click",()=>markPendingCollection(b.dataset.pendingCollection)));
     document.querySelectorAll("[data-cancel-order]").forEach(b=>b.addEventListener("click",()=>cancelOrder(b.dataset.cancelOrder)));
-    document.querySelectorAll("[data-delete-order]").forEach(b=>b.addEventListener("click",()=>deleteCancelledOrder(b.dataset.deleteOrder)));
+    document.querySelectorAll("[data-delete-order]").forEach(b=>b.addEventListener("click",()=>deleteOrderPermanently(b.dataset.deleteOrder)));
   }
   function canDeleteOrder(o){
-    return profile?.role==="admin" && !!o && o.status==="Cancelado" &&
-      o.payment_status==="Pendiente" && o.paid_at==null && o.paid_by==null &&
-      o.confirmed_payment_method==null && o.collection_pending===false && o.collection_marked_at==null;
+    return profile?.role==="admin" && !!o && ["Cancelado","Entregado"].includes(o.status);
   }
   function orderCard(o) {
     const items=(o.order_items||[]).map(i=>`${i.options?.sale_unit==="kg"?kg(i.quantity)+" kg":kg(i.quantity)+" ×"} ${esc(i.product_name)}${i.options&&Object.keys(i.options).length?`<br><small class="order-item-options">${esc(optionsSummary(i.options))}</small>`:""}`).join("<br>");
@@ -853,19 +851,21 @@ async function submitOrder(e) {
     });
   }
 
-  async function deleteCancelledOrder(id){
+  async function deleteOrderPermanently(id){
     if(!db||profile?.role!=="admin")return;
     const order=orders.find(x=>String(x.id)===String(id));
     if(!canDeleteOrder(order)){
-      notify("Solo se pueden eliminar pedidos cancelados sin pagos ni recaudos registrados.",true);
+      notify("Solo se pueden eliminar pedidos cancelados o entregados.",true);
       return;
     }
     const modal=document.createElement("div");
     modal.className="modal-backdrop";
     modal.innerHTML='<section class="modal team-modal" role="dialog" aria-modal="true" aria-label="Eliminar pedido definitivamente">'+
       '<button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button>'+
-      '<p class="eyebrow">Acción irreversible · Administrador</p><h2>Eliminar definitivamente</h2>'+
-      '<p class="collection-modal-copy">Se eliminarán el pedido <strong>'+esc(order.order_number)+'</strong> y su detalle de productos. No podrás recuperarlos desde el panel. Los movimientos de inventario se conservarán como historial y las existencias no cambiarán.</p>'+
+      '<p class="eyebrow">Acción irreversible · Administrador</p><h2>¿Estás seguro de eliminar este pedido?</h2>'+
+      '<p class="collection-modal-copy">Pedido <strong>'+esc(order.order_number)+'</strong> · '+esc(order.status)+' · '+money(order.total)+'. Se eliminarán definitivamente sus datos, productos y movimientos de inventario. Se restablecerá únicamente la cantidad aún descontada, sin duplicar devoluciones. La venta, el recaudo y las cuentas por cobrar asociados desaparecerán de los indicadores del vendedor y del panel general.</p>'+
+      (order.payment_status==="Pagado"||order.paid_at||order.confirmed_payment_method?'<p class="order-cancel-note"><strong>Advertencia: este pedido tiene un pago registrado.</strong> Eliminarlo no devuelve dinero ni revierte transferencias o efectivo reales. Usa esta opción solo para corregir un registro erróneo o después de gestionar la devolución correspondiente.</p>':'')+
+      '<p class="collection-modal-copy"><strong>Esta acción no se puede deshacer desde Hangari.</strong> Confirma que los productos deben volver al inventario disponible.</p>'+
       '<form class="form-grid"><label class="span-2">Escribe el número del pedido para confirmar<input name="confirmation" type="text" autocomplete="off" spellcheck="false" required placeholder="'+esc(order.order_number)+'"></label>'+
       '<button type="button" class="btn btn-outline" data-dismiss>Volver</button>'+
       '<button type="submit" class="btn btn-danger" disabled>Eliminar definitivamente</button></form></section>';
@@ -882,10 +882,10 @@ async function submitOrder(e) {
       if(busy||input.value.trim()!==order.order_number||profile?.role!=="admin")return;
       busy=true;sync();input.disabled=true;button.textContent="Eliminando…";
       try{
-        const {error}=await db.rpc("admin_delete_cancelled_order",{p_order_id:id,p_confirmation:input.value.trim()});
+        const {error}=await db.rpc("admin_delete_order",{p_order_id:id,p_confirmation:input.value.trim(),p_expected_status:order.status,p_expected_payment_status:order.payment_status});
         if(error)throw error;
         modal.remove();
-        notify("Pedido eliminado definitivamente.");
+        notify("Pedido eliminado. Inventario y estadísticas actualizados.");
         await loadOrders();
         if(profile?.role==="admin")await loadInventory();
       }catch(error){
