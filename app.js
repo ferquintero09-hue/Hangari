@@ -559,9 +559,33 @@ async function submitOrder(e) {
     if(sellerStatsPeriod==="month")return {from:today.slice(0,7)+"-01",to:today};
     return {from:"0000-01-01",to:"9999-12-31"};
   }
+
+  function sellerOrderDetail(o,isOpen){
+    const items=Array.isArray(o.order_items)?o.order_items:[];
+    const productsHtml=items.length?items.map(item=>{
+      const quantity=kg(item.quantity)+" "+(item.options?.sale_unit==="kg"?"kg":Number(item.quantity)===1?"unidad":"unidades");
+      const options=optionsSummary(item.options);
+      return '<li class="seller-order-item"><div><strong>'+esc(item.product_name||"Producto")+'</strong><small>'+esc(quantity)+'</small>'+(options?'<small class="seller-order-options">'+esc(options)+'</small>':'')+'</div><b>'+money(item.line_total)+'</b></li>';
+    }).join(""):'<li class="empty-state compact">Sin productos asociados a este pedido.</li>';
+    const payment=o.payment_status==="Pagado"?(o.confirmed_payment_method||"Medio por clasificar"):o.collection_pending?"Transferencia · por cobrar":(o.payment_method||"Por definir");
+    const paymentLabel=o.payment_status==="Pagado"?"Medio de pago confirmado":o.collection_pending?"Medio de recaudo":"Medio indicado por el cliente";
+    const badge=o.payment_status==="Pagado"?"Pagado":o.collection_pending?"Por cobrar · transferencia":o.payment_status==="Reembolsado"?"Reembolsado":"Pendiente";
+    return '<details class="seller-order-detail" data-seller-order-id="'+esc(o.id)+'"'+(isOpen?' open':'')+'>'+
+      '<summary class="seller-order-row"><div><strong>'+esc(o.order_number)+'</strong><small>'+esc(dateInBogota(o.created_at))+' · '+esc(o.customer_name)+'</small></div><span class="'+(o.payment_status==="Pagado"?"seller-paid":"seller-pending")+'">'+esc(badge)+'</span><b>'+money(o.total)+'</b><span class="seller-order-chevron" aria-hidden="true">⌄</span></summary>'+
+      '<div class="seller-order-purchase"><div class="seller-order-detail-title">Detalle de la compra</div>'+
+      '<div class="seller-order-meta"><span>Entrega: <strong>'+esc(formatDate(o.delivery_date))+'</strong></span><span>Estado: <strong>'+esc(o.status||"Por definir")+'</strong></span></div>'+
+      '<ul class="seller-order-items">'+productsHtml+'</ul>'+
+      '<div class="seller-order-total"><span>Total del pedido</span><strong>'+money(o.total)+'</strong></div>'+
+      '<div class="seller-order-payment"><small>'+esc(paymentLabel)+':</small> <strong>'+esc(payment)+'</strong></div>'+
+      (o.notes?'<div class="seller-order-notes"><small>Observaciones</small><p>'+esc(o.notes)+'</p></div>':'')+
+      '</div></details>';
+  }
+
   function renderSellerAnalytics(){
     if(profile?.role!=="admin")return;
     const target=$("#sellers-analytics");if(!target)return;
+    const openSellerCards=new Set(Array.from(target.querySelectorAll("details[data-seller-card-key][open]"),el=>el.dataset.sellerCardKey));
+    const openSellerOrders=new Set(Array.from(target.querySelectorAll("details[data-seller-order-id][open]"),el=>el.dataset.sellerOrderId));
     const range=getSellerRange();
     const rows=sellers.map(x=>({
       name:x.name,active:x.active,is_system:x.is_system,
@@ -646,10 +670,10 @@ async function submitOrder(e) {
       const goodsHtml=goods.length?goods.map(p=>
         '<div class="seller-product-row"><div><strong>'+esc(p.name)+'</strong><small>'+kg(p.quantity)+' '+esc(p.unit)+'</small></div><b>'+money(p.amount)+'</b></div>').join(""):
         '<p class="empty-state compact">Todavía no hay productos vendidos por este vendedor.</p>';
-      const orderHtml=x.orders.length?x.orders.map(o=>
-        '<div class="seller-order-row"><div><strong>'+esc(o.order_number)+'</strong><small>'+esc(dateInBogota(o.created_at))+' · '+esc(o.customer_name)+'</small></div><span class="'+(o.payment_status==="Pagado"?"seller-paid":"seller-pending")+'">'+esc(o.payment_status==="Pagado"?"Pagado":o.collection_pending?"Por cobrar · transferencia":"Pendiente")+'</span><b>'+money(o.total)+'</b></div>').join(""):
+      const sellerKey=x.name.toLocaleLowerCase("es-CO");
+      const orderHtml=x.orders.length?x.orders.map(o=>sellerOrderDetail(o,openSellerOrders.has(String(o.id)))).join(""):
         '<p class="empty-state compact">Sin pedidos en este periodo.</p>';
-      return '<details class="seller-sales-card"><summary><div class="seller-sales-name"><span class="seller-sales-avatar">'+esc(x.name.charAt(0).toUpperCase())+'</span><div><strong>'+esc(x.name)+'</strong><small>'+(x.is_system?'Venta directa · Hangari':x.active?'Vendedor activo':x.historical?'Vendedor histórico':'Vendedor inactivo')+'</small></div></div><div class="seller-sales-mini"><span><b>'+x.count+'</b> pedidos</span><span><b>'+money(x.sales)+'</b> vendidos</span><span><b>'+money(x.collected)+'</b> recaudados</span></div><span class="seller-sales-arrow">⌄</span></summary>'+
+      return '<details class="seller-sales-card" data-seller-card-key="'+esc(sellerKey)+'"'+(openSellerCards.has(sellerKey)?' open':'')+'><summary><div class="seller-sales-name"><span class="seller-sales-avatar">'+esc(x.name.charAt(0).toUpperCase())+'</span><div><strong>'+esc(x.name)+'</strong><small>'+(x.is_system?'Venta directa · Hangari':x.active?'Vendedor activo':x.historical?'Vendedor histórico':'Vendedor inactivo')+'</small></div></div><div class="seller-sales-mini"><span><b>'+x.count+'</b> pedidos</span><span><b>'+money(x.sales)+'</b> vendidos</span><span><b>'+money(x.collected)+'</b> recaudados</span></div><span class="seller-sales-arrow">⌄</span></summary>'+
         '<div class="seller-sales-details"><div class="seller-sales-detail-head"><span>Por cobrar después de entrega: <strong>'+money(x.due)+'</strong></span><span>Pendientes de pago en total: <strong>'+money(x.pending)+'</strong></span><span>'+goods.length+' referencias vendidas</span></div>'+
         '<div class="seller-money-breakdown"><span>Efectivo confirmado <strong>'+money(x.cash)+'</strong></span><span>En cuentas (transferencia / datáfono) <strong>'+money(x.bank)+'</strong></span></div>'+
         '<div class="seller-sales-detail-grid"><section><h4>Productos vendidos</h4>'+goodsHtml+'</section><section><h4>Pedidos atribuidos</h4>'+orderHtml+'</section></div></div></details>';
