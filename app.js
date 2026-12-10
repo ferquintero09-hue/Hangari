@@ -453,7 +453,7 @@ async function submitOrder(e) {
   async function loadOrders() {
     if(!db||!profile)return;
     $("#orders-list").innerHTML='<div class="loading">Actualizando pedidos…</div>';
-    let q=db.from("orders").select("*,delivery_profile:profiles!orders_delivery_user_id_fkey(full_name),order_items(id,quantity,unit_price,line_total,product_name,options,product:products(category))").order("created_at",{ascending:false});
+    let q=db.from("orders").select("*,delivery_profile:profiles!orders_delivery_user_id_fkey(full_name),order_items(id,product_id,quantity,unit_price,line_total,product_name,options,product:products(category)),order_payments(id,amount,method,recorded_at)").order("created_at",{ascending:false});
     if(profile.role==="delivery")q=q.eq("delivery_user_id",currentUser.id);
     const {data,error}=await q;
     if(error){console.error(error);$("#orders-list").innerHTML='<p class="empty-state">No fue posible consultar los pedidos.</p>';return;}
@@ -509,7 +509,14 @@ async function submitOrder(e) {
     document.querySelectorAll("[data-pending-collection]").forEach(b=>b.addEventListener("click",()=>markPendingCollection(b.dataset.pendingCollection)));
     document.querySelectorAll("[data-cancel-order]").forEach(b=>b.addEventListener("click",()=>cancelOrder(b.dataset.cancelOrder)));
     document.querySelectorAll("[data-delete-order]").forEach(b=>b.addEventListener("click",()=>deleteOrderPermanently(b.dataset.deleteOrder)));
+    document.querySelectorAll("[data-edit-order]").forEach(b=>b.addEventListener("click",()=>editConfirmedOrder(b.dataset.editOrder)));
+    document.querySelectorAll("[data-edit-history]").forEach(b=>b.addEventListener("click",()=>showEditHistory(b.dataset.editHistory)));
   }
+  const paidAmount=o=>Number(o.paid_amount??(o.payment_status==="Pagado"?o.total:0))||0;
+  const balanceDue=o=>Math.max(0,Number(o.total||0)-paidAmount(o));
+  const creditAmount=o=>Math.max(0,paidAmount(o)-Number(o.total||0));
+  const paymentEntries=o=>Array.isArray(o.order_payments)?o.order_payments:[];
+  const orderPayLabel=o=>creditAmount(o)>0?"Saldo a favor":balanceDue(o)===0?"Pagado":paidAmount(o)>0?"Abono parcial":o.collection_pending?"Por cobrar · transferencia":o.payment_status==="Reembolsado"?"Reembolsado":"Pendiente";
   function canDeleteOrder(o){
     return profile?.role==="admin" && !!o && ["Cancelado","Entregado"].includes(o.status);
   }
@@ -521,18 +528,20 @@ async function submitOrder(e) {
     if(admin) {
       actions=`<div class="order-actions">
         ${o.status==="Pendiente"?`<button class="btn btn-primary btn-small" data-order-action="Confirmado" data-id="${o.id}">Confirmar pedido</button>`:""}
-        ${o.status!=="Cancelado"?`<button class="btn btn-outline btn-small" data-payment="yes" data-id="${o.id}">${o.payment_status==="Pagado"?"Editar pago recibido":"Registrar pago recibido"}</button>`:""}
+        ${o.status!=="Cancelado"?`<button class="btn btn-outline btn-small" data-payment="yes" data-id="${o.id}">${paidAmount(o)>0?"Gestionar pagos / saldo":"Registrar pago recibido"}</button>`:""}
          <button class="btn btn-outline btn-small" data-edit-seller="${o.id}">Cambiar vendedor</button>
+        ${o.status==="Confirmado"?`<button type="button" class="btn btn-primary btn-small" data-edit-order="${esc(o.id)}">Editar pedido</button>`:""}
+        ${Number(o.edit_version)>0?`<button type="button" class="btn btn-outline btn-small" data-edit-history="${esc(o.id)}">Historial de cambios</button>`:""}
         ${o.status!=="Cancelado"?`<button class="btn btn-outline btn-small" data-assign-order="${o.id}">${o.delivery_user_id?"Cambiar domiciliario / ruta":"Asignar domiciliario y ruta"}</button>`:""}
         ${o.status==="Confirmado"?`<button class="btn btn-outline btn-small" data-order-action="En preparación" data-id="${o.id}">En preparación</button>`:""}
         ${o.status==="En preparación"?`<button class="btn btn-outline btn-small" data-order-action="Asignado" data-id="${o.id}">Marcar asignado</button>`:""}
-        ${!["Entregado","Cancelado"].includes(o.status)&&o.payment_status!=="Pagado"?`<button class="btn btn-small btn-danger" data-cancel-order="${o.id}">Cancelar pedido</button>`:""}
+        ${!["Entregado","Cancelado"].includes(o.status)&&paidAmount(o)===0&&o.payment_status!=="Pagado"?`<button class="btn btn-small btn-danger" data-cancel-order="${o.id}">Cancelar pedido</button>`:""}
         ${canDeleteOrder(o)?`<button type="button" class="btn btn-small btn-danger" data-delete-order="${esc(o.id)}">Eliminar definitivamente</button>`:""}
       </div>`;
     } else {
       actions=`<div class="order-actions">${o.status==="Asignado"?`<button class="btn btn-primary btn-small" data-order-action="En camino" data-id="${o.id}">Iniciar entrega</button>`:""}${o.status==="En camino"?`<button class="btn btn-primary btn-small" data-order-action="Entregado" data-id="${o.id}">Marcar entregado</button>`:""}${["Asignado","En camino","Entregado"].includes(o.status)&&o.payment_status!=="Pagado"&&!o.collection_pending?`<button class="btn btn-small collection-due-button" data-pending-collection="${o.id}">Entregado · pendiente por cobrar</button>`:""}</div>`;
     }
-    const paymentDetail=o.payment_status==="Pagado"?`Pagado · ${esc(o.confirmed_payment_method||"Medio por clasificar")}`:o.collection_pending?"Pendiente por cobrar · Transferencia":"Pendiente de recaudo";
+    const paymentDetail=esc(orderPayLabel(o))+" · Recibido "+money(paidAmount(o))+(balanceDue(o)>0?" · Pendiente "+money(balanceDue(o)):creditAmount(o)>0?" · A favor "+money(creditAmount(o)):"");
     const routeLabel=o.delivery_route||"Sin ruta";
     const routeStyle=o.delivery_route==="Mañana"?"morning":o.delivery_route==="Tarde"?"afternoon":o.delivery_route==="Extra"?"extra":"unassigned";
     const routeSymbol=o.delivery_route==="Mañana"?"☀":o.delivery_route==="Tarde"?"◕":o.delivery_route==="Extra"?"✦":"◌";
@@ -572,16 +581,16 @@ async function submitOrder(e) {
       const options=optionsSummary(item.options);
       return '<li class="seller-order-item"><div><strong>'+esc(item.product_name||"Producto")+'</strong><small>'+esc(quantity)+'</small>'+(options?'<small class="seller-order-options">'+esc(options)+'</small>':'')+'</div><b>'+money(item.line_total)+'</b></li>';
     }).join(""):'<li class="empty-state compact">Sin productos asociados a este pedido.</li>';
-    const payment=o.payment_status==="Pagado"?(o.confirmed_payment_method||"Medio por clasificar"):o.collection_pending?"Transferencia · por cobrar":(o.payment_method||"Por definir");
-    const paymentLabel=o.payment_status==="Pagado"?"Medio de pago confirmado":o.collection_pending?"Medio de recaudo":"Medio indicado por el cliente";
-    const badge=o.payment_status==="Pagado"?"Pagado":o.collection_pending?"Por cobrar · transferencia":o.payment_status==="Reembolsado"?"Reembolsado":"Pendiente";
+    const payment=paidAmount(o)>0?([...new Set(paymentEntries(o).filter(p=>Number(p.amount)>0).map(p=>p.method||"Sin clasificar"))].join(" / ")||"Consultar recaudos"):o.collection_pending?"Transferencia · por cobrar":(o.payment_method||"Por definir");
+    const paymentLabel=paidAmount(o)>0?"Medios de pago registrados":o.collection_pending?"Medio de recaudo":"Medio indicado por el cliente";
+    const badge=orderPayLabel(o);
     return '<details class="seller-order-detail" data-seller-order-id="'+esc(o.id)+'"'+(isOpen?' open':'')+'>'+
       '<summary class="seller-order-row"><div><strong>'+esc(o.order_number)+'</strong><small>'+esc(dateInBogota(o.created_at))+' · '+esc(o.customer_name)+'</small></div><span class="'+(o.payment_status==="Pagado"?"seller-paid":"seller-pending")+'">'+esc(badge)+'</span><b>'+money(o.total)+'</b><span class="seller-order-chevron" aria-hidden="true">⌄</span></summary>'+
       '<div class="seller-order-purchase"><div class="seller-order-detail-title">Detalle de la compra</div>'+
       '<div class="seller-order-meta"><span>Entrega: <strong>'+esc(formatDate(o.delivery_date))+'</strong></span><span>Estado: <strong>'+esc(o.status||"Por definir")+'</strong></span></div>'+
       '<ul class="seller-order-items">'+productsHtml+'</ul>'+
       '<div class="seller-order-total"><span>Total del pedido</span><strong>'+money(o.total)+'</strong></div>'+
-      '<div class="seller-order-payment"><small>'+esc(paymentLabel)+':</small> <strong>'+esc(payment)+'</strong></div>'+
+      '<div class="seller-order-payment"><small>'+esc(paymentLabel)+':</small> <strong>'+esc(payment)+'</strong></div><div class="seller-order-payment">Recaudado: <strong>'+money(paidAmount(o))+'</strong> · Pendiente: <strong>'+money(balanceDue(o))+'</strong>'+(creditAmount(o)>0?' · A favor: <strong>'+money(creditAmount(o))+'</strong>':'')+'</div>'+
       (o.notes?'<div class="seller-order-notes"><small>Observaciones</small><p>'+esc(o.notes)+'</p></div>':'')+
       '</div></details>';
   }
@@ -613,17 +622,17 @@ async function submitOrder(e) {
       const amount=Number(o.total||0);
       entry.count+=1;
       entry.sales+=amount;
-      if(o.payment_status==="Pagado"){
-        entry.collected+=amount;
-        const method=o.confirmed_payment_method;
+      entry.collected+=paidAmount(o);
+      entry.pending+=balanceDue(o);
+      entry.credit=(entry.credit||0)+creditAmount(o);
+      if(o.collection_pending)entry.due+=balanceDue(o);
+      paymentEntries(o).forEach(p=>{
+        const amount=Number(p.amount||0),method=p.method;
         if(method==="Efectivo")entry.cash+=amount;
         else if(["Transferencia","Datáfono"].includes(method))entry.bank+=amount;
         else if(method==="Otro")entry.other+=amount;
         else entry.unclassified+=amount;
-      }else{
-        entry.pending+=amount;
-        if(o.collection_pending)entry.due+=amount;
-      }
+      });
       entry.orders.push(o);
       (o.order_items||[]).forEach(item=>{
         const name=item.product_name||"Producto",unit=item.options?.sale_unit==="kg"?"kg":"uds.";
@@ -679,7 +688,7 @@ async function submitOrder(e) {
       const orderHtml=x.orders.length?x.orders.map(o=>sellerOrderDetail(o,openSellerOrders.has(String(o.id)))).join(""):
         '<p class="empty-state compact">Sin pedidos en este periodo.</p>';
       return '<details class="seller-sales-card" data-seller-card-key="'+esc(sellerKey)+'"'+(openSellerCards.has(sellerKey)?' open':'')+'><summary><div class="seller-sales-name"><span class="seller-sales-avatar">'+esc(x.name.charAt(0).toUpperCase())+'</span><div><strong>'+esc(x.name)+'</strong><small>'+(x.is_system?'Venta directa · Hangari':x.active?'Vendedor activo':x.historical?'Vendedor histórico':'Vendedor inactivo')+'</small></div></div><div class="seller-sales-mini"><span><b>'+x.count+'</b> pedidos</span><span><b>'+money(x.sales)+'</b> vendidos</span><span><b>'+money(x.collected)+'</b> recaudados</span></div><span class="seller-sales-arrow">⌄</span></summary>'+
-        '<div class="seller-sales-details"><div class="seller-sales-detail-head"><span>Por cobrar después de entrega: <strong>'+money(x.due)+'</strong></span><span>Pendientes de pago en total: <strong>'+money(x.pending)+'</strong></span><span>'+goods.length+' referencias vendidas</span></div>'+
+        '<div class="seller-sales-details"><div class="seller-sales-detail-head"><span>Por cobrar después de entrega: <strong>'+money(x.due)+'</strong></span><span>Pendientes de pago en total: <strong>'+money(x.pending)+'</strong></span><span>'+goods.length+' referencias vendidas</span><span>Saldo a favor: <strong>'+money(x.credit||0)+'</strong></span></div>'+
         '<div class="seller-money-breakdown"><span>Efectivo confirmado <strong>'+money(x.cash)+'</strong></span><span>En cuentas (transferencia / datáfono) <strong>'+money(x.bank)+'</strong></span></div>'+
         '<div class="seller-sales-detail-grid"><section><h4>Productos vendidos</h4>'+goodsHtml+'</section><section><h4>Pedidos atribuidos</h4>'+orderHtml+'</section></div></div></details>';
     }).join("");
@@ -712,33 +721,32 @@ async function submitOrder(e) {
     const range=getStatsRange();
     const periodOrders=orders.filter(o=>{const d=dateInBogota(o.created_at);return d>=range.from&&d<=range.to;});
     const activeOrders=periodOrders.filter(o=>o.status!=="Cancelado");
-    const realPaidOrders=orders.filter(o=>o.payment_status==="Pagado"&&dateInBogota(o.paid_at||o.created_at)>=range.from&&dateInBogota(o.paid_at||o.created_at)<=range.to);
-    const paidOrders=realPaidOrders;
-    const pendingOrders=activeOrders.filter(o=>o.payment_status!=="Pagado");
-    const sales=activeOrders.reduce((s,o)=>s+Number(o.total||0),0),collected=paidOrders.reduce((s,o)=>s+Number(o.total||0),0),pendingAmount=pendingOrders.reduce((s,o)=>s+Number(o.total||0),0),average=activeOrders.length?sales/activeOrders.length:0;
+    const paidOrders=orders.filter(o=>o.status!=="Cancelado").flatMap(o=>paymentEntries(o).filter(p=>{const d=dateInBogota(p.recorded_at);return d>=range.from&&d<=range.to;}));
+    const pendingOrders=activeOrders.filter(o=>balanceDue(o)>0);
+    const sales=activeOrders.reduce((s,o)=>s+Number(o.total||0),0),collected=paidOrders.reduce((s,p)=>s+Number(p.amount||0),0),pendingAmount=pendingOrders.reduce((s,o)=>s+balanceDue(o),0),credit=activeOrders.reduce((s,o)=>s+creditAmount(o),0),average=activeOrders.length?sales/activeOrders.length:0;
     const methods=["Transferencia","Efectivo","Datáfono","Otro"];
-    const paymentTotals=methods.map(method=>({method,total:paidOrders.filter(o=>o.confirmed_payment_method===method).reduce((s,o)=>s+Number(o.total||0),0)}));
-    const unclassified=paidOrders.filter(o=>!o.confirmed_payment_method).reduce((s,o)=>s+Number(o.total||0),0);
-    const paymentRows=paymentTotals.concat([{method:"Sin clasificar",total:unclassified}]).filter(x=>x.total>0);
+    const paymentTotals=methods.map(method=>({method,total:paidOrders.filter(p=>p.method===method).reduce((s,p)=>s+Number(p.amount||0),0)}));
+    const unclassified=paidOrders.filter(p=>!p.method).reduce((s,p)=>s+Number(p.amount||0),0);
+    const paymentRows=paymentTotals.concat([{method:"Sin clasificar",total:unclassified}]).filter(x=>x.total!==0);
     const assigned=activeOrders.filter(o=>o.delivery_user_id),unassigned=activeOrders.filter(o=>!o.delivery_user_id);
     const driverMap={};assigned.forEach(o=>{const n=o.delivery_profile?.full_name||"Domiciliario sin nombre";driverMap[n]=(driverMap[n]||0)+1;});
-    const drivers=Object.entries(driverMap).sort((x,y)=>y[1]-x[1]),maxPayment=Math.max(1,...paymentRows.map(x=>x.total)),maxDriver=Math.max(1,...drivers.map(x=>x[1]));
+    const drivers=Object.entries(driverMap).sort((x,y)=>y[1]-x[1]),maxPayment=Math.max(1,...paymentRows.map(x=>Math.abs(x.total))),maxDriver=Math.max(1,...drivers.map(x=>x[1]));
     const productMap={},categoryMap={},dayMap={};
     activeOrders.forEach(o=>{const day=dateInBogota(o.created_at);dayMap[day]=(dayMap[day]||0)+Number(o.total||0);(o.order_items||[]).forEach(i=>{const n=i.product_name||"Producto",cat=i.product?.category||"Otros",qty=Number(i.quantity||0),value=Number(i.line_total??(qty*Number(i.unit_price||0)));const unit=i.options?.sale_unit==="kg"?"kg":"uds.",key=n==="Pollo relleno"?n+" ("+unit+")":n;if(!productMap[key])productMap[key]={quantity:0,total:0,unit};productMap[key].quantity+=qty;productMap[key].total+=value;categoryMap[cat]=(categoryMap[cat]||0)+value;});});
     const topProducts=Object.entries(productMap).sort((x,y)=>y[1].quantity-x[1].quantity).slice(0,8),categories=["Proteínas","Ensaladas","Platos","Novenitas"];
     const categoryRows=categories.map(name=>({name,total:categoryMap[name]||0})).filter(x=>x.total>0),maxCategory=Math.max(1,...categoryRows.map(x=>x.total));
     const days=Object.entries(dayMap).sort((x,y)=>x[0].localeCompare(y[0])).slice(-10),maxDay=Math.max(1,...days.map(x=>x[1]));
     $("#statistics-content").innerHTML=`
-      <div class="statistics-kpis"><article class="statistics-kpi featured"><span>Ventas registradas</span><strong>${money(sales)}</strong><small>${activeOrders.length} pedidos no cancelados</small></article><article class="statistics-kpi"><span>Dinero recaudado</span><strong>${money(collected)}</strong><small>${paidOrders.length+" pagos confirmados"}</small></article><article class="statistics-kpi"><span>Por recaudar</span><strong>${money(pendingAmount)}</strong><small>${pendingOrders.length} pedidos pendientes de pago</small></article><article class="statistics-kpi"><span>Promedio por pedido</span><strong>${money(average)}</strong><small>Ticket promedio del periodo</small></article></div>
+      <div class="statistics-kpis"><article class="statistics-kpi featured"><span>Ventas registradas</span><strong>${money(sales)}</strong><small>${activeOrders.length} pedidos no cancelados</small></article><article class="statistics-kpi"><span>Dinero recaudado</span><strong>${money(collected)}</strong><small>${paidOrders.length+" movimientos de pago / devolución"}</small></article><article class="statistics-kpi"><span>Por recaudar</span><strong>${money(pendingAmount)}</strong><small>${pendingOrders.length} pedidos pendientes · A favor: ${money(credit)}</small></article><article class="statistics-kpi"><span>Promedio por pedido</span><strong>${money(average)}</strong><small>Ticket promedio del periodo</small></article></div>
       <div class="statistics-two-columns">
        <section class="statistics-panel"><div class="statistics-panel-heading"><div><h3>Ingresos por categoría</h3><p>Valor comercial de los productos solicitados</p></div><strong>${money(sales)}</strong></div>${categoryRows.length?categoryRows.map(x=>`<div class="stat-bar-row"><div class="stat-bar-label"><span>${esc(x.name)}</span><strong>${money(x.total)}</strong></div><div class="stat-bar-track"><span style="width:${Math.max(2,x.total/maxCategory*100)}%"></span></div></div>`).join(""):'<p class="empty-state compact">Aún no hay ventas en este periodo.</p>'}</section>
-       <section class="statistics-panel"><div class="statistics-panel-heading"><div><h3>Recaudo por medio de pago</h3><p>Solo pagos marcados como recibidos</p></div><strong>${money(collected)}</strong></div>${paymentRows.length?paymentRows.map(x=>`<div class="stat-bar-row"><div class="stat-bar-label"><span>${esc(x.method)}</span><strong>${money(x.total)}</strong></div><div class="stat-bar-track"><span style="width:${Math.max(2,x.total/maxPayment*100)}%"></span></div></div>`).join(""):'<p class="empty-state compact">Aún no hay pagos confirmados en este periodo.</p>'}${unclassified?'<p class="statistics-note">Hay pagos sin medio confirmado. Puedes clasificarlos desde Pedidos.</p>':""}</section>
+       <section class="statistics-panel"><div class="statistics-panel-heading"><div><h3>Recaudo por medio de pago</h3><p>Solo pagos marcados como recibidos</p></div><strong>${money(collected)}</strong></div>${paymentRows.length?paymentRows.map(x=>`<div class="stat-bar-row"><div class="stat-bar-label"><span>${esc(x.method)}</span><strong>${money(x.total)}</strong></div><div class="stat-bar-track"><span style="width:${Math.max(2,Math.abs(x.total)/maxPayment*100)}%"></span></div></div>`).join(""):'<p class="empty-state compact">Aún no hay pagos confirmados en este periodo.</p>'}${unclassified?'<p class="statistics-note">Hay pagos sin medio confirmado. Puedes clasificarlos desde Pedidos.</p>':""}</section>
       </div>
       <section class="statistics-panel products-statistics"><div class="statistics-panel-heading"><div><h3>Ventas por día</h3><p>Valor de los pedidos no cancelados</p></div><strong>${days.length} días</strong></div>${days.length?days.map(([day,total])=>`<div class="stat-bar-row"><div class="stat-bar-label"><span>${new Date(day+"T12:00:00").toLocaleDateString("es-CO",{day:"2-digit",month:"short"})}</span><strong>${money(total)}</strong></div><div class="stat-bar-track"><span style="width:${Math.max(2,total/maxDay*100)}%"></span></div></div>`).join(""):'<p class="empty-state compact">No hay ventas para graficar.</p>'}</section>
       <div class="statistics-two-columns">
        <section class="statistics-panel"><div class="statistics-panel-heading"><div><h3>Control de domicilios</h3><p>Pedidos del periodo seleccionado</p></div><strong>${assigned.length+unassigned.length}</strong></div><div class="delivery-summary"><div><span>Asignados</span><strong>${assigned.length}</strong></div><div><span>Sin asignar</span><strong>${unassigned.length}</strong></div></div>${drivers.length?'<h4>Pedidos por domiciliario</h4>'+drivers.map(([name,count])=>`<div class="stat-bar-row"><div class="stat-bar-label"><span>${esc(name)}</span><strong>${count} pedidos</strong></div><div class="stat-bar-track delivery-track"><span style="width:${Math.max(3,count/maxDriver*100)}%"></span></div></div>`).join(""):'<p class="empty-state compact">Todavía no hay domicilios asignados.</p>'}</section>
        <section class="statistics-panel"><div class="statistics-panel-heading"><div><h3>Productos más vendidos</h3><p>Unidades y valor generado</p></div><strong>${topProducts.length} productos</strong></div>${topProducts.length?'<div class="top-products-list">'+topProducts.map(([name,d],i)=>`<div class="top-product-row"><span class="top-product-rank">${i+1}</span><strong>${esc(name)}</strong><span>${kg(d.quantity)} ${d.unit}</span><b>${money(d.total)}</b></div>`).join("")+'</div>':'<p class="empty-state compact">Aún no hay productos vendidos en este periodo.</p>'}</section>
-      </div><p class="statistics-footnote">Las ventas usan pedidos no cancelados y fecha de creación. El recaudo usa la fecha de confirmación del pago. Los platos se registran por cantidad vendida, sin descontar ingredientes del inventario.</p>`;
+      </div><p class="statistics-footnote">Las ventas usan pedidos no cancelados y fecha de creación. El recaudo neto usa las fechas de cada abono y devolución. Los platos se registran por cantidad vendida, sin descontar ingredientes del inventario.</p>`;
   }
   async function loadInventory(){
     if(!db||profile?.role!=="admin")return;
@@ -835,7 +843,7 @@ async function submitOrder(e) {
     modal.innerHTML='<section class="modal team-modal" role="dialog" aria-modal="true" aria-label="Entrega pendiente de cobro">'+
       '<button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button>'+
       '<p class="eyebrow">Entrega a crédito</p><h2>¿Entregado y pendiente por cobrar?</h2>'+
-      '<p class="collection-modal-copy">Pedido <strong>'+esc(order.order_number)+'</strong> · '+money(order.total)+
+      '<p class="collection-modal-copy">Pedido <strong>'+esc(order.order_number)+'</strong> · Saldo pendiente '+money(balanceDue(order))+
       '. El cliente recibirá el producto y pagará después por <strong>transferencia</strong>. No se registrará como dinero recaudado hasta que el administrador confirme el pago.</p>'+
       '<div class="order-actions"><button type="button" class="btn btn-outline" data-dismiss>Volver</button>'+
       '<button type="button" class="btn btn-primary" data-confirm-credit>Confirmar entrega por cobrar</button></div></section>';
@@ -864,7 +872,7 @@ async function submitOrder(e) {
       '<button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button>'+
       '<p class="eyebrow">Acción irreversible · Administrador</p><h2>¿Estás seguro de eliminar este pedido?</h2>'+
       '<p class="collection-modal-copy">Pedido <strong>'+esc(order.order_number)+'</strong> · '+esc(order.status)+' · '+money(order.total)+'. Se eliminarán definitivamente sus datos, productos y movimientos de inventario. Se restablecerá únicamente la cantidad aún descontada, sin duplicar devoluciones. La venta, el recaudo y las cuentas por cobrar asociados desaparecerán de los indicadores del vendedor y del panel general.</p>'+
-      (order.payment_status==="Pagado"||order.paid_at||order.confirmed_payment_method?'<p class="order-cancel-note"><strong>Advertencia: este pedido tiene un pago registrado.</strong> Eliminarlo no devuelve dinero ni revierte transferencias o efectivo reales. Usa esta opción solo para corregir un registro erróneo o después de gestionar la devolución correspondiente.</p>':'')+
+      (paidAmount(order)>0||order.paid_at||order.confirmed_payment_method?'<p class="order-cancel-note"><strong>Advertencia: este pedido tiene un pago registrado.</strong> Eliminarlo no devuelve dinero ni revierte transferencias o efectivo reales. Usa esta opción solo para corregir un registro erróneo o después de gestionar la devolución correspondiente.</p>':'')+
       '<p class="collection-modal-copy"><strong>Esta acción no se puede deshacer desde Hangari.</strong> Confirma que los productos deben volver al inventario disponible.</p>'+
       '<form class="form-grid"><label class="span-2">Escribe el número del pedido para confirmar<input name="confirmation" type="text" autocomplete="off" spellcheck="false" required placeholder="'+esc(order.order_number)+'"></label>'+
       '<button type="button" class="btn btn-outline" data-dismiss>Volver</button>'+
@@ -900,7 +908,7 @@ async function submitOrder(e) {
   async function cancelOrder(id) {
     if(!db||profile?.role!=="admin")return;
     const order=orders.find(x=>String(x.id)===String(id));
-    if(!order||["Entregado","Cancelado"].includes(order.status)||order.payment_status==="Pagado"){
+    if(!order||["Entregado","Cancelado"].includes(order.status)||order.payment_status==="Pagado"||paidAmount(order)>0){
       notify("No se puede cancelar automáticamente este pedido; revisa pagos y entregas.",true);return;
     }
     const modal=document.createElement("div");modal.className="modal-backdrop";
@@ -925,31 +933,108 @@ async function submitOrder(e) {
     });
   }
 
-  async function confirmPayment(id) {
-    const order=orders.find(o=>String(o.id)===String(id));if(!order)return;
-    if(order.status==="Cancelado"){notify("No se pueden registrar pagos en pedidos cancelados.",true);return;}
-    const modal=document.createElement("div");modal.className="modal-backdrop payment-backdrop";
-    modal.innerHTML=`<section class="modal payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
-      <button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button><p class="eyebrow">Control de recaudo</p>
-      <h2 id="payment-modal-title">${order.payment_status==="Pagado"?"Actualizar pago":"Confirmar pago recibido"}</h2>
-      <p class="muted">Pedido ${esc(order.order_number)} · Total ${money(order.total)}</p>
-      <form class="form-grid"><label class="span-2">¿Por cuál medio recibiste el dinero?
-        <select name="confirmed_payment_method" required><option value="">Selecciona el medio confirmado</option>
-        <option value="Transferencia" ${order.confirmed_payment_method==="Transferencia"||(!order.confirmed_payment_method&&order.collection_pending)?"selected":""}>Transferencia</option>
-        <option value="Efectivo" ${order.confirmed_payment_method==="Efectivo"?"selected":""}>Efectivo</option>
-        <option value="Datáfono" ${order.confirmed_payment_method==="Datáfono"?"selected":""}>Datáfono</option>
-        <option value="Otro" ${order.confirmed_payment_method==="Otro"?"selected":""}>Otro</option></select></label>
-        <button class="btn btn-primary btn-full span-2" type="submit">${order.payment_status==="Pagado"?"Guardar medio de pago":"Confirmar dinero recibido"}</button></form></section>`;
-    document.body.appendChild(modal);const close=()=>modal.remove();
-    modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest(".modal-close"))close();});
-    modal.querySelector("form").addEventListener("submit",async e=>{
-      e.preventDefault();const method=new FormData(e.currentTarget).get("confirmed_payment_method");if(!method)return;
-      const button=e.currentTarget.querySelector('button[type="submit"]');button.disabled=true;button.textContent="Guardando…";
-      const {error}=await db.rpc("admin_confirm_order_payment",{p_order_id:id,p_method:method});
-      if(error){notify(error.message,true);button.disabled=false;button.textContent="Intentar nuevamente";return;}
-      close();notify("Pago registrado: "+method+".");await loadOrders();
-    });
-  }
+  async function editConfirmedOrder(id){
+  if(profile?.role!=="admin"||!db)return;
+  const order=orders.find(o=>String(o.id)===String(id));if(!order||order.status!=="Confirmado")return;
+  const {data,error}=await db.from("products").select("id,name,category,price,base_weight_kg,active,unit").order("sort_order");
+  if(error){notify(error.message,true);return;}
+  const catalog=data||[],active=catalog.filter(p=>p.active),findProduct=id=>catalog.find(p=>String(p.id)===String(id));
+  let seq=0,busy=false;
+  let rows=(order.order_items||[]).map(i=>{
+    const p=findProduct(i.product_id),legacy=i.product_name==="Pollo relleno"&&i.options?.sale_unit==="kg",quantity=Number(i.quantity)/(legacy?1.5:1);
+    return {key:++seq,id:i.id,product_id:i.product_id,name:i.product_name,weighted:!legacy&&i.options?.sale_unit==="kg",quantity,originalQty:quantity,price:legacy?Math.round(Number(i.unit_price)*1.5):Number(i.unit_price),originalTotal:Number(i.line_total),options:legacy?{}:i.options||{},legacy,missing:!p};
+  });
+  if(rows.some(x=>x.missing||x.legacy&&!Number.isInteger(x.quantity))){notify("Hay productos históricos que requieren revisión manual antes de editar.",true);return;}
+  const subtotal=x=>x.id&&x.quantity===x.originalQty?x.originalTotal:lineTotal({price:x.price,quantity:x.quantity,weighted:x.weighted});
+  const valid=x=>Number.isFinite(x.quantity)&&x.quantity>0&&x.quantity<=100&&Number.isInteger(x.quantity/(x.weighted?.5:1));
+  const modal=document.createElement("div");modal.className="modal-backdrop";
+  modal.innerHTML=`<section class="modal order-editor-modal" role="dialog" aria-modal="true" aria-label="Editar pedido"><button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button><p class="eyebrow">Gestión de pedidos · Confirmado</p><h2>Editar pedido</h2><p class="muted">${esc(order.order_number)} · ${esc(order.customer_name)} · ${esc(order.seller||"Hangari")}</p><div data-editor-lines></div><details class="editor-add"><summary>＋ Agregar otro producto</summary><form class="form-grid" data-add-form><label class="span-2">Producto<select name="product" required><option value="">Seleccionar del catálogo</option>${active.map(p=>`<option value="${esc(p.id)}">${esc(p.category)} · ${esc(p.name)} — ${money(unitPrice(p))}${isWeightProduct(p)?"/kg":"/unidad"}</option>`).join("")}</select></label><label>Cantidad<input name="quantity" type="number" required min="1" max="100" step="1" value="1"></label><div data-dish-fields class="span-2"></div><button type="submit" class="btn btn-outline btn-full span-2">Agregar producto</button></form></details><div data-editor-summary></div><p class="tiny-note">El inventario se validará al guardar. Los precios de las líneas originales se conservan; las nuevas usan el precio vigente. No se registran pagos automáticamente.</p><div class="order-actions"><button type="button" class="btn btn-outline" data-editor-close>Volver</button><button type="button" class="btn btn-primary" data-editor-save>Guardar cambios</button></div><p class="order-editor-error" role="alert" data-editor-error></p></section>`;
+  document.body.appendChild(modal);
+  const target=modal.querySelector("[data-editor-lines]"),summary=modal.querySelector("[data-editor-summary]"),save=modal.querySelector("[data-editor-save]"),err=modal.querySelector("[data-editor-error]"),form=modal.querySelector("[data-add-form]");
+  const close=()=>{if(!busy)modal.remove();};
+  const drawTotals=()=>{
+    const total=rows.reduce((s,x)=>s+(valid(x)?subtotal(x):0),0),delta=total-Number(order.total),paid=paidAmount(order);
+    summary.innerHTML=`<div class="editor-totals"><div><span>Total original</span><b>${money(order.total)}</b></div><div><span>Diferencia</span><b>${delta>0?"+":""}${money(delta)}</b></div><div><span>Nuevo total</span><strong>${money(total)}</strong></div><div><span>Dinero recibido</span><b>${money(paid)}</b></div><div><span>Saldo pendiente</span><b>${money(Math.max(total-paid,0))}</b></div>${paid>total?`<div><span>Saldo a favor del cliente</span><b>${money(paid-total)}</b></div>`:""}</div>`;
+    save.disabled=busy||!rows.length||rows.length>40||rows.some(x=>!valid(x));return total;
+  };
+  const draw=()=>{
+    target.innerHTML=rows.length?rows.map(x=>`<div class="editor-line" data-line="${x.key}"><div><strong>${esc(x.name)}</strong><small>${money(x.price)} / ${x.weighted?"kg":"unidad"}${x.legacy?" · Convertido de kg a unidades":""}</small>${optionsSummary(x.options)?`<small>${esc(optionsSummary(x.options))}</small>`:""}</div><div class="editor-qty"><button type="button" class="btn btn-outline btn-small" data-minus="${x.key}" aria-label="Reducir cantidad">−</button><input type="number" data-qty-input="${x.key}" aria-label="Cantidad de ${esc(x.name)}" value="${x.quantity}" min="${x.weighted?.5:1}" step="${x.weighted?.5:1}" max="100"><button type="button" class="btn btn-outline btn-small" data-plus="${x.key}" aria-label="Aumentar cantidad">＋</button><span>${x.weighted?"kg":"ud."}</span></div><b data-line-total="${x.key}">${money(subtotal(x))}</b><button type="button" class="btn btn-small btn-danger" data-remove="${x.key}" aria-label="Quitar ${esc(x.name)}">Quitar</button></div>`).join(""):'<p class="empty-state compact">Agrega al menos un producto para guardar.</p>';
+    drawTotals();
+  };
+  target.addEventListener("click",e=>{
+    if(busy)return;
+    const btn=e.target.closest("button");if(!btn)return;
+    const k=Number(btn.dataset.minus||btn.dataset.plus||btn.dataset.remove),x=rows.find(y=>y.key===k);if(!x)return;
+    if(btn.dataset.remove){rows=rows.filter(y=>y.key!==k);}
+    else{x.quantity=Math.max(x.weighted?.5:1,Math.min(100,(Number.isFinite(x.quantity)?x.quantity:0)+(btn.dataset.plus?1:-1)*(x.weighted?.5:1)));}
+    err.textContent="";draw();
+  });
+  target.addEventListener("input",e=>{if(!e.target.matches("[data-qty-input]"))return;const x=rows.find(y=>y.key===Number(e.target.dataset.qtyInput));if(!x)return;x.quantity=e.target.valueAsNumber;target.querySelector('[data-line-total="'+x.key+'"]').textContent=valid(x)?money(subtotal(x)):"Cantidad inválida";drawTotals();});
+  form.elements.product.addEventListener("change",()=>{
+    const p=findProduct(form.elements.product.value),step=p&&isWeightProduct(p)?.5:1,qty=form.elements.quantity;qty.min=String(step);qty.step=String(step);qty.value=String(step);
+    const rule=p&&dishRules[p.name],fields=form.querySelector("[data-dish-fields]");
+    const opts=arr=>'<option value="">Selecciona</option>'+arr.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("");
+    fields.innerHTML=rule?Array.from({length:rule.count},(_,i)=>`<label>Proteína ${i+1}<select name="protein_${i}" required>${opts(rule.proteins)}</select></label>`).join("")+`<label>Ensalada<select name="salad" required>${opts(saladChoices)}</select></label><label>Guarnición<select name="garnish" required>${opts(garnishChoices)}</select></label>`:"";
+  });
+  form.addEventListener("submit",e=>{
+    e.preventDefault();if(busy)return;const p=findProduct(form.elements.product.value);if(!p||!p.active)return;
+    const q=Number(form.elements.quantity.value),weighted=isWeightProduct(p),rule=dishRules[p.name],options=rule?{proteinas:Array.from({length:rule.count},(_,i)=>form.elements["protein_"+i].value),ensalada:form.elements.salad.value,guarnicion:form.elements.garnish.value}:weighted?{sale_unit:"kg"}:{};
+    const candidate={key:++seq,id:null,product_id:p.id,name:p.name,weighted,quantity:q,price:unitPrice(p),options};
+    if(!valid(candidate)){err.textContent="Cantidad no válida.";return;}
+    const match=rows.find(x=>String(x.product_id)===String(p.id)&&JSON.stringify(x.options)===JSON.stringify(options)&&x.price===candidate.price);
+    if(match){if(match.quantity+q>100){err.textContent="Máximo 100 por línea.";return;}match.quantity+=q;}else{if(rows.length>=40){err.textContent="Máximo 40 líneas.";return;}rows.push(candidate);}
+    err.textContent="";form.reset();form.querySelector("[data-dish-fields]").innerHTML="";draw();
+  });
+  modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest(".modal-close,[data-editor-close]"))close();});
+  modal.addEventListener("keydown",e=>{if(e.key==="Escape")close();});
+  save.addEventListener("click",async()=>{
+    if(busy||!rows.length||rows.some(x=>!valid(x)))return;
+    const total=drawTotals();if(!window.confirm("¿Guardar los cambios del pedido "+order.order_number+"? Nuevo total: "+money(total)+". Se ajustará el inventario; no se registrarán pagos."))return;
+    busy=true;save.disabled=true;save.textContent="Guardando…";err.textContent="";
+    try{const {error}=await db.rpc("admin_edit_confirmed_order",{p_order_id:id,p_expected_version:Number(order.edit_version||0),p_expected_paid:paidAmount(order),p_items:rows.map(x=>({id:x.id,product_id:x.product_id,quantity:x.quantity,options:x.options}))});if(error)throw error;modal.remove();notify("Pedido actualizado. Inventario y saldos sincronizados.");await loadOrders();await loadInventory();}catch(e){err.textContent=e?.message||"No fue posible editar el pedido.";}finally{busy=false;save.textContent="Guardar cambios";drawTotals();}
+  });
+  draw();
+}
+  async function showEditHistory(id){
+  if(profile?.role!=="admin")return;
+  const {data,error}=await db.from("order_edit_history").select("edited_at,edited_by,old_total,new_total,old_items,new_items,editor:profiles!order_edit_history_edited_by_fkey(full_name)").eq("order_id",id).order("edited_at",{ascending:false});
+  if(error){notify(error.message,true);return;}
+  const lines=items=>(items||[]).map(i=>`<li>${esc(i.product_name)} · ${kg(i.quantity)} ${i.options?.sale_unit==="kg"?"kg":"ud."} · ${money(i.line_total)}${optionsSummary(i.options)?" · "+esc(optionsSummary(i.options)):""}</li>`).join("");
+  const modal=document.createElement("div");modal.className="modal-backdrop";
+  modal.innerHTML=`<section class="modal order-editor-modal" role="dialog" aria-modal="true" aria-label="Historial de modificaciones"><button type="button" class="icon-button modal-close" aria-label="Cerrar">×</button><p class="eyebrow">Auditoría comercial</p><h2>Historial de cambios</h2>${(data||[]).map(h=>`<details class="editor-history"><summary>${esc(new Date(h.edited_at).toLocaleString("es-CO"))} · ${money(h.old_total)} → ${money(h.new_total)}</summary><p>Administrador: ${esc(h.editor?.full_name||h.edited_by)}</p><strong>Antes</strong><ul>${lines(h.old_items)}</ul><strong>Después</strong><ul>${lines(h.new_items)}</ul></details>`).join("")||"<p>Sin modificaciones.</p>"}</section>`;
+  document.body.appendChild(modal);modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest(".modal-close"))modal.remove();});
+}
+  async function confirmPayment(id){
+  if(profile?.role!=="admin"||!db)return;
+  const order=orders.find(o=>String(o.id)===String(id));if(!order||order.status==="Cancelado")return;
+  const entries=paymentEntries(order),paid=paidAmount(order),due=balanceDue(order),credit=creditAmount(order),methods=["Transferencia","Efectivo","Datáfono","Otro"],byMethod=Object.fromEntries(methods.map(m=>[m,entries.filter(p=>p.method===m).reduce((s,p)=>s+Number(p.amount),0)]));
+  const modes=[...(due>0?[["receive","Registrar abono recibido"]]:[]),...(paid>0?[["refund","Registrar devolución realizada"]]:[]),...(entries.length===1&&paid>0?[["reclassify","Corregir medio de pago"]]:[])];
+  if(!modes.length){notify("No hay saldo pendiente ni pagos para gestionar.");return;}
+  const modal=document.createElement("div");modal.className="modal-backdrop payment-backdrop";
+  modal.innerHTML=`<section class="modal payment-modal" role="dialog" aria-modal="true" aria-label="Gestionar pagos"><button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button><p class="eyebrow">Control de recaudo</p><h2>Gestionar pagos y saldo</h2><p class="muted">${esc(order.order_number)}</p><div class="editor-totals"><div><span>Valor del pedido</span><b>${money(order.total)}</b></div><div><span>Recaudado</span><b>${money(paid)}</b></div><div><span>Pendiente</span><b>${money(due)}</b></div><div><span>A favor del cliente</span><b>${money(credit)}</b></div></div><form class="form-grid"><label class="span-2">Operación<select name="mode">${modes.map(([v,label])=>`<option value="${v}">${label}</option>`).join("")}</select></label><label class="span-2" data-payment-amount>Importe en pesos<input type="number" name="amount" min="0.01" step="0.01" required></label><label class="span-2">Medio de pago<select name="method" required></select></label><p class="tiny-note span-2" data-payment-help></p><button type="submit" class="btn btn-primary btn-full span-2">Registrar operación</button></form><p data-pay-error role="alert" class="order-editor-error"></p>${entries.length?`<details class="editor-history"><summary>Historial de pagos y devoluciones</summary>${[...entries].sort((a,b)=>String(b.recorded_at).localeCompare(String(a.recorded_at))).map(p=>`<div class="editor-payment-row"><span>${esc(new Date(p.recorded_at).toLocaleDateString("es-CO"))} · ${esc(p.method||"Sin clasificar")}</span><b>${money(p.amount)}</b></div>`).join("")}</details>`:""}</section>`;
+  document.body.appendChild(modal);
+  const form=modal.querySelector("form"),mode=form.elements.mode,amount=form.elements.amount,method=form.elements.method,button=form.querySelector("button"),errorEl=modal.querySelector("[data-pay-error]");let busy=false;
+  const sync=()=>{
+    const m=mode.value,choices=m==="refund"?methods.filter(x=>byMethod[x]>0):methods;
+    method.innerHTML=choices.map(x=>`<option value="${esc(x)}">${esc(x)}${m==="refund"?" · "+money(byMethod[x]):""}</option>`).join("");
+    if(m!=="refund"&&choices.includes(order.confirmed_payment_method))method.value=order.confirmed_payment_method;else if(order.collection_pending&&choices.includes("Transferencia"))method.value="Transferencia";
+    amount.disabled=m==="reclassify";modal.querySelector("[data-payment-amount]").hidden=m==="reclassify";
+    amount.max=String(m==="receive"?due:m==="refund"?byMethod[method.value]||0:0);
+    amount.value=m==="receive"?String(due):m==="refund"?String(Math.min(credit||paid,byMethod[method.value]||0)):"";
+    button.disabled=!choices.length;
+    modal.querySelector("[data-payment-help]").textContent=m==="refund"?"Registra solo dinero que ya devolviste al cliente; no ejecuta transferencias.":m==="receive"?"Registra únicamente el dinero efectivamente recibido.":"Corrige la clasificación de un único pago, sin alterar su importe.";
+  };
+  mode.addEventListener("change",sync);method.addEventListener("change",()=>{if(mode.value==="refund"){amount.max=String(byMethod[method.value]||0);amount.value=String(Math.min(credit||paid,byMethod[method.value]||0));}});
+  modal.addEventListener("click",e=>{if(!busy&&(e.target===modal||e.target.closest(".modal-close")))modal.remove();});
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();if(busy)return;const m=mode.value,v=m==="reclassify"?0:Number(amount.value);
+    if(m!=="reclassify"&&(!Number.isFinite(v)||v<=0||v>Number(amount.max)))return;
+    if(!window.confirm("¿Confirmas registrar esta operación de pago?"))return;
+    busy=true;button.disabled=true;button.textContent="Guardando…";errorEl.textContent="";
+    try{const {error}=await db.rpc("admin_record_order_payment",{p_order_id:id,p_amount:v,p_method:method.value,p_expected_paid:paid,p_expected_total:Number(order.total),p_mode:m});if(error)throw error;modal.remove();notify("Operación de pago registrada.");await loadOrders();}catch(e){errorEl.textContent=e?.message||"No fue posible registrar la operación.";}finally{busy=false;button.disabled=false;button.textContent="Registrar operación";}
+  });
+  sync();
+}
   async function assignDelivery(id) {
     if(!db||profile?.role!=="admin")return;
     const order=orders.find(o=>o.id===id);
