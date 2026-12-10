@@ -508,6 +508,12 @@ async function submitOrder(e) {
     document.querySelectorAll("[data-edit-seller]").forEach(b=>b.addEventListener("click",()=>openSellerChange(b.dataset.editSeller)));
     document.querySelectorAll("[data-pending-collection]").forEach(b=>b.addEventListener("click",()=>markPendingCollection(b.dataset.pendingCollection)));
     document.querySelectorAll("[data-cancel-order]").forEach(b=>b.addEventListener("click",()=>cancelOrder(b.dataset.cancelOrder)));
+    document.querySelectorAll("[data-delete-order]").forEach(b=>b.addEventListener("click",()=>deleteCancelledOrder(b.dataset.deleteOrder)));
+  }
+  function canDeleteOrder(o){
+    return profile?.role==="admin" && !!o && o.status==="Cancelado" &&
+      o.payment_status==="Pendiente" && o.paid_at==null && o.paid_by==null &&
+      o.confirmed_payment_method==null && o.collection_pending===false && o.collection_marked_at==null;
   }
   function orderCard(o) {
     const items=(o.order_items||[]).map(i=>`${i.options?.sale_unit==="kg"?kg(i.quantity)+" kg":kg(i.quantity)+" ×"} ${esc(i.product_name)}${i.options&&Object.keys(i.options).length?`<br><small class="order-item-options">${esc(optionsSummary(i.options))}</small>`:""}`).join("<br>");
@@ -523,6 +529,7 @@ async function submitOrder(e) {
         ${o.status==="Confirmado"?`<button class="btn btn-outline btn-small" data-order-action="En preparación" data-id="${o.id}">En preparación</button>`:""}
         ${o.status==="En preparación"?`<button class="btn btn-outline btn-small" data-order-action="Asignado" data-id="${o.id}">Marcar asignado</button>`:""}
         ${!["Entregado","Cancelado"].includes(o.status)&&o.payment_status!=="Pagado"?`<button class="btn btn-small btn-danger" data-cancel-order="${o.id}">Cancelar pedido</button>`:""}
+        ${canDeleteOrder(o)?`<button type="button" class="btn btn-small btn-danger" data-delete-order="${esc(o.id)}">Eliminar definitivamente</button>`:""}
       </div>`;
     } else {
       actions=`<div class="order-actions">${o.status==="Asignado"?`<button class="btn btn-primary btn-small" data-order-action="En camino" data-id="${o.id}">Iniciar entrega</button>`:""}${o.status==="En camino"?`<button class="btn btn-primary btn-small" data-order-action="Entregado" data-id="${o.id}">Marcar entregado</button>`:""}${["Asignado","En camino","Entregado"].includes(o.status)&&o.payment_status!=="Pagado"&&!o.collection_pending?`<button class="btn btn-small collection-due-button" data-pending-collection="${o.id}">Entregado · pendiente por cobrar</button>`:""}</div>`;
@@ -845,6 +852,51 @@ async function submitOrder(e) {
       await loadOrders();
     });
   }
+
+  async function deleteCancelledOrder(id){
+    if(!db||profile?.role!=="admin")return;
+    const order=orders.find(x=>String(x.id)===String(id));
+    if(!canDeleteOrder(order)){
+      notify("Solo se pueden eliminar pedidos cancelados sin pagos ni recaudos registrados.",true);
+      return;
+    }
+    const modal=document.createElement("div");
+    modal.className="modal-backdrop";
+    modal.innerHTML='<section class="modal team-modal" role="dialog" aria-modal="true" aria-label="Eliminar pedido definitivamente">'+
+      '<button class="icon-button modal-close" type="button" aria-label="Cerrar">×</button>'+
+      '<p class="eyebrow">Acción irreversible · Administrador</p><h2>Eliminar definitivamente</h2>'+
+      '<p class="collection-modal-copy">Se eliminarán el pedido <strong>'+esc(order.order_number)+'</strong> y su detalle de productos. No podrás recuperarlos desde el panel. Los movimientos de inventario se conservarán como historial y las existencias no cambiarán.</p>'+
+      '<form class="form-grid"><label class="span-2">Escribe el número del pedido para confirmar<input name="confirmation" type="text" autocomplete="off" spellcheck="false" required placeholder="'+esc(order.order_number)+'"></label>'+
+      '<button type="button" class="btn btn-outline" data-dismiss>Volver</button>'+
+      '<button type="submit" class="btn btn-danger" disabled>Eliminar definitivamente</button></form></section>';
+    document.body.appendChild(modal);
+    const form=modal.querySelector("form"),input=form.elements.confirmation,button=form.querySelector('[type="submit"]');
+    let busy=false;
+    const close=()=>{if(!busy)modal.remove();};
+    const sync=()=>{button.disabled=busy||input.value.trim()!==order.order_number;};
+    input.addEventListener("input",sync);
+    modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest(".modal-close")||e.target.closest("[data-dismiss]"))close();});
+    modal.addEventListener("keydown",e=>{if(e.key==="Escape"&&!busy){e.preventDefault();close();}});
+    form.addEventListener("submit",async e=>{
+      e.preventDefault();
+      if(busy||input.value.trim()!==order.order_number||profile?.role!=="admin")return;
+      busy=true;sync();input.disabled=true;button.textContent="Eliminando…";
+      try{
+        const {error}=await db.rpc("admin_delete_cancelled_order",{p_order_id:id,p_confirmation:input.value.trim()});
+        if(error)throw error;
+        modal.remove();
+        notify("Pedido eliminado definitivamente.");
+        await loadOrders();
+        if(profile?.role==="admin")await loadInventory();
+      }catch(error){
+        notify(error?.message||"No se pudo eliminar el pedido. Actualiza el panel.",true);
+      }finally{
+        busy=false;input.disabled=false;button.textContent="Eliminar definitivamente";sync();
+      }
+    });
+    input.focus();
+  }
+
   async function cancelOrder(id) {
     if(!db||profile?.role!=="admin")return;
     const order=orders.find(x=>String(x.id)===String(id));
