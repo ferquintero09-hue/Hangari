@@ -575,9 +575,7 @@ async function submitOrder(e) {
       });
     });
     const rows=Array.from(grouped.values()).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name,"es"));
-    const totalQuantity=rows.reduce((sum,row)=>sum+row.quantity,0);
     const totalValue=rows.reduce((sum,row)=>sum+row.amount,0);
-    const totalLines=rows.reduce((sum,row)=>sum+row.orderIds.size,0);
     const dateLabel=new Date(orderDateFilter+"T12:00:00").toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
     panel.innerHTML=`
       <div class="daily-product-heading">
@@ -588,7 +586,7 @@ async function submitOrder(e) {
         <table class="daily-product-table">
           <thead><tr><th>Producto</th><th>Cantidad vendida</th><th>Pedidos</th><th>Valor vendido</th></tr></thead>
           <tbody>${rows.length?rows.map(row=>`<tr><td><strong>${esc(row.name)}</strong></td><td><b>${kg(row.quantity)} ${esc(row.unit)}</b></td><td>${row.orderIds.size}</td><td><strong>${money(row.amount)}</strong></td></tr>`).join(""):'<tr><td colspan="4" class="daily-product-no-data">No hay productos registrados para esta fecha.</td></tr>'}</tbody>
-          ${rows.length?`<tfoot><tr><td>Total del día</td><td>${kg(totalQuantity)} <small>cantidades acumuladas*</small></td><td>${totalLines} <small>asociaciones producto-pedido</small></td><td>${money(totalValue)}</td></tr></tfoot>`:""}
+          ${rows.length?`<tfoot><tr><td colspan="3">Valor total de productos vendidos</td><td>${money(totalValue)}</td></tr></tfoot>`:""}
         </table>
       </div>
       <p class="daily-product-note">Las cantidades se agrupan por producto y unidad de venta para no mezclar kilogramos con unidades, platos o combos. El valor corresponde a las líneas de producto de los pedidos, no al dinero efectivamente recaudado.</p>`;
