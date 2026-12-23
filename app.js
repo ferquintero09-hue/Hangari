@@ -453,7 +453,7 @@ async function submitOrder(e) {
   async function loadOrders() {
     if(!db||!profile)return;
     $("#orders-list").innerHTML='<div class="loading">Actualizando pedidos…</div>';
-    let q=db.from("orders").select("*,delivery_profile:profiles!orders_delivery_user_id_fkey(full_name),order_items(id,product_id,quantity,unit_price,line_total,product_name,options,product:products(category)),order_payments(id,amount,method,recorded_at)").order("created_at",{ascending:false});
+    let q=db.from("orders").select("*,delivery_profile:profiles!orders_delivery_user_id_fkey(full_name),order_items(id,product_id,quantity,unit_price,line_total,product_name,options,product:products(category,unit)),order_payments(id,amount,method,recorded_at)").order("created_at",{ascending:false});
     if(profile.role==="delivery")q=q.eq("delivery_user_id",currentUser.id);
     const {data,error}=await q;
     if(error){console.error(error);$("#orders-list").innerHTML='<p class="empty-state">No fue posible consultar los pedidos.</p>';return;}
@@ -530,9 +530,74 @@ async function submitOrder(e) {
       </div>
       <div class="daily-financial-foot"><span>${fullyPaid} pedidos pagados</span><span>${withBalance} con saldo pendiente</span><span>Los abonos parciales se suman al recaudo.</span></div>`;
   }
+  function dailyProductUnit(item) {
+    const explicit=String(item.options?.sale_unit||"").toLowerCase();
+    if(explicit==="kg")return "kg";
+    const catalogUnit=String(item.product?.unit||"").toLowerCase();
+    if(catalogUnit.includes("kg"))return "kg";
+    if(catalogUnit.includes("combo"))return "combos";
+    if(catalogUnit.includes("plato"))return "platos";
+    if(catalogUnit.includes("unidad"))return "unidades";
+    if(item.product_name==="Pollo relleno")return "unidades";
+    return "unidades";
+  }
+  function renderDailyProductSales(datePool) {
+    if(profile?.role!=="admin"){
+      $("#daily-product-sales")?.remove();
+      return;
+    }
+    const financialPanel=$("#daily-financial-summary");
+    if(!financialPanel)return;
+    let panel=$("#daily-product-sales");
+    if(!panel){
+      panel=document.createElement("section");
+      panel.id="daily-product-sales";
+      panel.className="daily-product-sales";
+      panel.setAttribute("aria-label","Detalle diario de productos vendidos");
+      financialPanel.insertAdjacentElement("afterend",panel);
+    }
+    if(orderDateFilter==="all"){
+      panel.innerHTML='<div class="daily-product-empty"><span class="daily-product-eyebrow">Producción y ventas</span><h2>Detalle de productos vendidos</h2><p>Selecciona una fecha de entrega para conocer los productos solicitados, las cantidades, los pedidos asociados y el valor vendido.</p></div>';
+      return;
+    }
+    const dayOrders=datePool.filter(o=>o.status!=="Cancelado");
+    const grouped=new Map();
+    dayOrders.forEach(order=>{
+      (order.order_items||[]).forEach(item=>{
+        const name=String(item.product_name||"Producto").trim();
+        const unit=dailyProductUnit(item);
+        const key=name+"|"+unit;
+        if(!grouped.has(key))grouped.set(key,{name,unit,quantity:0,amount:0,orderIds:new Set()});
+        const row=grouped.get(key);
+        row.quantity+=Number(item.quantity||0);
+        row.amount+=Number(item.line_total??Number(item.quantity||0)*Number(item.unit_price||0));
+        row.orderIds.add(order.id);
+      });
+    });
+    const rows=Array.from(grouped.values()).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name,"es"));
+    const totalQuantity=rows.reduce((sum,row)=>sum+row.quantity,0);
+    const totalValue=rows.reduce((sum,row)=>sum+row.amount,0);
+    const totalLines=rows.reduce((sum,row)=>sum+row.orderIds.size,0);
+    const dateLabel=new Date(orderDateFilter+"T12:00:00").toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    panel.innerHTML=`
+      <div class="daily-product-heading">
+        <div><span class="daily-product-eyebrow">Producción y ventas</span><h2>Productos vendidos · ${esc(dateLabel)}</h2><p>Incluye todos los pedidos no cancelados, incluso los pendientes de confirmación.</p></div>
+        <span class="daily-product-order-count">${dayOrders.length} ${dayOrders.length===1?"pedido":"pedidos"}</span>
+      </div>
+      <div class="daily-product-table-wrap">
+        <table class="daily-product-table">
+          <thead><tr><th>Producto</th><th>Cantidad vendida</th><th>Pedidos</th><th>Valor vendido</th></tr></thead>
+          <tbody>${rows.length?rows.map(row=>`<tr><td><strong>${esc(row.name)}</strong></td><td><b>${kg(row.quantity)} ${esc(row.unit)}</b></td><td>${row.orderIds.size}</td><td><strong>${money(row.amount)}</strong></td></tr>`).join(""):'<tr><td colspan="4" class="daily-product-no-data">No hay productos registrados para esta fecha.</td></tr>'}</tbody>
+          ${rows.length?`<tfoot><tr><td>Total del día</td><td>${kg(totalQuantity)} <small>cantidades acumuladas*</small></td><td>${totalLines} <small>asociaciones producto-pedido</small></td><td>${money(totalValue)}</td></tr></tfoot>`:""}
+        </table>
+      </div>
+      <p class="daily-product-note">Las cantidades se agrupan por producto y unidad de venta para no mezclar kilogramos con unidades, platos o combos. El valor corresponde a las líneas de producto de los pedidos, no al dinero efectivamente recaudado.</p>`;
+  }
+
   function renderDashboard() {
     const datePool=renderOrderDates();
     renderDailyFinancialSummary(datePool);
+    renderDailyProductSales(datePool);
     const pending=datePool.filter(o=>o.status==="Pendiente").length;
     const active=datePool.filter(o=>!["Entregado","Cancelado"].includes(o.status)).length;
     const delivered=datePool.filter(o=>o.status==="Entregado").length;
