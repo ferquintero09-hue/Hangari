@@ -533,12 +533,12 @@ async function submitOrder(e) {
   function dailyProductUnit(item) {
     const explicit=String(item.options?.sale_unit||"").toLowerCase();
     if(explicit==="kg")return "kg";
+    if(item.product_name==="Pollo relleno")return "unidades";
     const catalogUnit=String(item.product?.unit||"").toLowerCase();
     if(catalogUnit.includes("kg"))return "kg";
     if(catalogUnit.includes("combo"))return "combos";
     if(catalogUnit.includes("plato"))return "platos";
     if(catalogUnit.includes("unidad"))return "unidades";
-    if(item.product_name==="Pollo relleno")return "unidades";
     return "unidades";
   }
   function renderDailyProductSales(datePool) {
