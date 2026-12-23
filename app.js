@@ -484,8 +484,55 @@ async function submitOrder(e) {
     panel.innerHTML='<div class="route-filters-heading"><div><span class="route-filters-eyebrow">Organización de pedidos</span><h2>Pedidos por fecha de entrega</h2></div><p>Selecciona una fecha para consultar los pedidos programados.</p></div><div class="route-filter-buttons" role="group" aria-label="Seleccionar fecha de entrega">'+dates.map(([date,count])=>'<button type="button" class="route-filter-btn '+(date===orderDateFilter?'active':'')+'" data-order-date="'+esc(date)+'" aria-pressed="'+String(date===orderDateFilter)+'"><span aria-hidden="true">▦</span> '+esc(date==="all"?"Todas las fechas":new Date(date+"T12:00:00").toLocaleDateString("es-CO",{day:"numeric",month:"long",year:"numeric"}))+' <span class="route-filter-count">'+count+'</span></button>').join("")+'</div>';
     return orderDateFilter==="all"?orders:orders.filter(o=>o.delivery_date===orderDateFilter);
   }
+  function renderDailyFinancialSummary(datePool) {
+    if(profile?.role!=="admin"){
+      $("#daily-financial-summary")?.remove();
+      return;
+    }
+    const datePanel=$("#order-date-filters");
+    if(!datePanel)return;
+    let panel=$("#daily-financial-summary");
+    if(!panel){
+      panel=document.createElement("section");
+      panel.id="daily-financial-summary";
+      panel.className="daily-financial-summary";
+      panel.setAttribute("aria-label","Resumen financiero diario");
+      datePanel.insertAdjacentElement("afterend",panel);
+    }
+    if(orderDateFilter==="all"){
+      panel.innerHTML='<div class="daily-financial-empty"><span class="daily-financial-eyebrow">Resumen financiero diario</span><h2>Selecciona una fecha de entrega</h2><p>Elige un día en “Pedidos por fecha de entrega” para consultar ventas, recaudos y saldos pendientes.</p></div>';
+      return;
+    }
+    const dayOrders=datePool.filter(o=>o.status!=="Cancelado");
+    const total=dayOrders.reduce((sum,o)=>sum+Number(o.total||0),0);
+    const collected=dayOrders.reduce((sum,o)=>sum+paidAmount(o),0);
+    const outstanding=dayOrders.reduce((sum,o)=>sum+balanceDue(o),0);
+    const toConfirm=dayOrders.filter(o=>o.status==="Pendiente");
+    const confirmed=dayOrders.filter(o=>o.status!=="Pendiente");
+    const confirmationValue=toConfirm.reduce((sum,o)=>sum+Number(o.total||0),0);
+    const confirmedValue=confirmed.reduce((sum,o)=>sum+Number(o.total||0),0);
+    const dateLabel=new Date(orderDateFilter+"T12:00:00").toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    const fullyPaid=dayOrders.filter(o=>balanceDue(o)===0&&Number(o.total||0)>0).length;
+    const withBalance=dayOrders.filter(o=>balanceDue(o)>0).length;
+    panel.innerHTML=`
+      <div class="daily-financial-heading">
+        <div><span class="daily-financial-eyebrow">Resumen financiero diario</span><h2>${esc(dateLabel)}</h2><p>Indicadores de los pedidos programados para esta fecha de entrega.</p></div>
+        <span class="daily-financial-order-count">${dayOrders.length} ${dayOrders.length===1?"pedido":"pedidos"}</span>
+      </div>
+      <div class="daily-financial-cards">
+        <article class="daily-financial-card daily-financial-card-total"><span>Ventas totales</span><strong>${money(total)}</strong><small>Valor de todos los pedidos no cancelados</small></article>
+        <article class="daily-financial-card daily-financial-card-collected"><span>Dinero recaudado</span><strong>${money(collected)}</strong><small>Pagos efectivamente registrados</small></article>
+        <article class="daily-financial-card daily-financial-card-pending"><span>Saldo pendiente</span><strong>${money(outstanding)}</strong><small>Valor aún no recaudado</small></article>
+      </div>
+      <div class="daily-financial-breakdown">
+        <div class="daily-financial-breakdown-item"><span>Por confirmar</span><strong>${money(confirmationValue)}</strong><small>${toConfirm.length} ${toConfirm.length===1?"pedido":"pedidos"} pendientes de confirmación</small></div>
+        <div class="daily-financial-breakdown-item"><span>Confirmados o en gestión</span><strong>${money(confirmedValue)}</strong><small>${confirmed.length} ${confirmed.length===1?"pedido":"pedidos"} confirmados, en proceso o entregados</small></div>
+      </div>
+      <div class="daily-financial-foot"><span>${fullyPaid} pedidos pagados</span><span>${withBalance} con saldo pendiente</span><span>Los abonos parciales se suman al recaudo.</span></div>`;
+  }
   function renderDashboard() {
     const datePool=renderOrderDates();
+    renderDailyFinancialSummary(datePool);
     const pending=datePool.filter(o=>o.status==="Pendiente").length;
     const active=datePool.filter(o=>!["Entregado","Cancelado"].includes(o.status)).length;
     const delivered=datePool.filter(o=>o.status==="Entregado").length;
