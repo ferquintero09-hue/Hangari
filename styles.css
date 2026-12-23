@@ -812,3 +812,31 @@ body.hangari-welcome-open{overflow:hidden}
 .order-editor-error{color:#a13c31;font-size:12px;line-height:1.5}
 .editor-history ul{font-size:12px;padding-left:20px}
 @media(max-width:650px){.editor-line{grid-template-columns:minmax(0,1fr) auto;gap:8px}.editor-line>div:first-child{grid-column:1/-1}.editor-qty{grid-column:1}.editor-line>b{text-align:right}.editor-line>[data-remove]{grid-column:2;justify-self:end}.order-editor-modal{padding:20px 15px}}
+
+
+/* HANGARI · Resumen financiero diario del administrador */
+.daily-financial-summary{margin:18px 0 24px;padding:23px;background:linear-gradient(135deg,#fffdf9 0%,#f7f0e3 100%);border:1px solid #e6d8c0;border-radius:18px;box-shadow:0 8px 24px rgba(76,53,27,.06)}
+.daily-financial-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.daily-financial-eyebrow{display:block;color:var(--gold-deep);font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.daily-financial-heading h2,.daily-financial-empty h2{margin:3px 0 4px;color:var(--mocha);font:600 25px var(--serif);text-transform:capitalize}
+.daily-financial-heading p,.daily-financial-empty p{margin:0;color:var(--muted);font-size:12px;line-height:1.55}
+.daily-financial-order-count{flex:none;padding:8px 12px;border:1px solid #e4d4b5;border-radius:999px;background:#fffaf0;color:#71572f;font-size:12px;font-weight:700}
+.daily-financial-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.daily-financial-card{min-width:0;padding:17px 18px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm)}
+.daily-financial-card>span{display:block;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.045em;text-transform:uppercase}
+.daily-financial-card strong{display:block;margin:8px 0 5px;color:var(--ink);font:600 clamp(22px,2.5vw,31px) var(--serif);overflow-wrap:anywhere}
+.daily-financial-card small{display:block;color:var(--muted);font-size:11px;line-height:1.4}
+.daily-financial-card-collected{border-top:3px solid #66866b}
+.daily-financial-card-collected strong{color:#416e4c}
+.daily-financial-card-pending{border-top:3px solid #c69a48}
+.daily-financial-card-pending strong{color:#946b27}
+.daily-financial-card-total{border-top:3px solid var(--gold)}
+.daily-financial-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.daily-financial-breakdown-item{display:flex;flex-direction:column;gap:4px;padding:14px 16px;background:rgba(255,255,255,.72);border:1px solid #eadfcd;border-radius:12px}
+.daily-financial-breakdown-item span{color:var(--muted);font-size:12px;font-weight:700}
+.daily-financial-breakdown-item strong{color:var(--mocha);font:600 20px var(--serif)}
+.daily-financial-breakdown-item small{color:var(--muted);font-size:11px}
+.daily-financial-foot{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:13px;color:var(--muted);font-size:11px}
+.daily-financial-empty{padding:8px 2px}
+.daily-financial-empty h2{font-size:22px}
+@media(max-width:700px){.daily-financial-summary{padding:17px 14px}.daily-financial-cards{grid-template-columns:1fr}.daily-financial-card{padding:15px 16px}.daily-financial-card strong{font-size:27px}.daily-financial-heading h2{font-size:22px}.daily-financial-breakdown{grid-template-columns:1fr}.daily-financial-order-count{font-size:11px;padding:7px 9px}}
