@@ -840,3 +840,27 @@ body.hangari-welcome-open{overflow:hidden}
 .daily-financial-empty{padding:8px 2px}
 .daily-financial-empty h2{font-size:22px}
 @media(max-width:700px){.daily-financial-summary{padding:17px 14px}.daily-financial-cards{grid-template-columns:1fr}.daily-financial-card{padding:15px 16px}.daily-financial-card strong{font-size:27px}.daily-financial-heading h2{font-size:22px}.daily-financial-breakdown{grid-template-columns:1fr}.daily-financial-order-count{font-size:11px;padding:7px 9px}}
+
+
+/* HANGARI · Reporte diario de productos vendidos */
+.daily-product-sales{margin:0 0 26px;padding:23px;background:#fffdf9;border:1px solid #e6d8c0;border-radius:18px;box-shadow:0 8px 24px rgba(76,53,27,.05)}
+.daily-product-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:17px}
+.daily-product-eyebrow{display:block;color:var(--gold-deep);font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.daily-product-heading h2,.daily-product-empty h2{margin:3px 0 4px;color:var(--mocha);font:600 25px var(--serif);text-transform:capitalize}
+.daily-product-heading p,.daily-product-empty p{margin:0;color:var(--muted);font-size:12px;line-height:1.55}
+.daily-product-order-count{flex:none;padding:8px 12px;border:1px solid #e4d4b5;border-radius:999px;background:#fffaf0;color:#71572f;font-size:12px;font-weight:700}
+.daily-product-table-wrap{width:100%;overflow-x:auto;border:1px solid #eadfcd;border-radius:12px;background:#fff}
+.daily-product-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.daily-product-table th{padding:12px 14px;background:#f8f2e8;color:#826638;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.daily-product-table td{padding:13px 14px;border-top:1px solid #f0e9df;color:var(--mocha);vertical-align:middle}
+.daily-product-table td:first-child{min-width:190px}
+.daily-product-table td strong{font-weight:700}
+.daily-product-table td:nth-child(2),.daily-product-table td:nth-child(3),.daily-product-table td:nth-child(4){white-space:nowrap}
+.daily-product-table td:nth-child(4){font-weight:700}
+.daily-product-table tfoot td{background:#faf4e9;border-top:2px solid #e5d4b6;font-weight:800}
+.daily-product-table tfoot small{display:block;color:var(--muted);font-size:10px;font-weight:500}
+.daily-product-no-data{text-align:center!important;color:var(--muted)!important;padding:24px!important}
+.daily-product-note{margin:12px 2px 0;color:var(--muted);font-size:11px;line-height:1.55}
+.daily-product-empty{padding:4px 2px}
+.daily-product-empty h2{font-size:22px}
+@media(max-width:700px){.daily-product-sales{padding:17px 14px}.daily-product-heading h2{font-size:21px}.daily-product-order-count{font-size:11px;padding:7px 9px}.daily-product-table{min-width:570px}.daily-product-table th,.daily-product-table td{padding:11px 10px}}
